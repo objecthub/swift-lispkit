@@ -394,7 +394,6 @@
 		CC44E5B221DECD7B0009969C /* All.scm in Copy tests */ = {isa = PBXBuildFile; fileRef = CC44E5B121DECB850009969C /* All.scm */; };
 		CC4575C620F00C4400116F0F /* DrawingLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC4575C520F00C4400116F0F /* DrawingLibrary.swift */; };
 		CC4575C820F00EE000116F0F /* Color.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC4575C720F00EE000116F0F /* Color.swift */; };
-		CC458D832386043500231A63 /* CommandLineKit in Frameworks */ = {isa = PBXBuildFile; productRef = CC458D822386043500231A63 /* CommandLineKit */; };
 		CC458D842386045500231A63 /* LispKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CCAD52BA1C48403800DBD8EE /* LispKit.framework */; };
 		CC474EAF1ECFAC3F00B535E3 /* Pi.scm in Copy examples */ = {isa = PBXBuildFile; fileRef = CCFBE5C31ECBA8DA0032254B /* Pi.scm */; };
 		CC474EB11ED03CB100B535E3 /* Queens.scm in Copy examples */ = {isa = PBXBuildFile; fileRef = CC474EB01ED0390200B535E3 /* Queens.scm */; };
@@ -5388,7 +5387,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				CC458D832386043500231A63 /* CommandLineKit in Frameworks */,
 				CC458D842386045500231A63 /* LispKit.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -7250,9 +7248,6 @@
 				CC458D872386045500231A63 /* PBXTargetDependency */,
 			);
 			name = LispKitTools;
-			packageProductDependencies = (
-				CC458D822386043500231A63 /* CommandLineKit */,
-			);
 			productName = LispKitTools;
 			productReference = CC3B64272386025500807476 /* LispKitTools.framework */;
 			productType = "com.apple.product-type.framework";
@@ -8867,11 +8862,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = CC2FB07C2AA3D83E00A20C71 /* XCRemoteSwiftPackageReference "SWCompression" */;
 			productName = SWCompression;
-		};
-		CC458D822386043500231A63 /* CommandLineKit */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = CC5E53042355AB0700C72CE2 /* XCRemoteSwiftPackageReference "swift-commandlinekit" */;
-			productName = CommandLineKit;
 		};
 		CC5E53022355AAD400C72CE2 /* NumberKit */ = {
 			isa = XCSwiftPackageProductDependency;
