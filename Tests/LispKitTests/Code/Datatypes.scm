@@ -66,3 +66,42 @@
   (#t #t #f #f #f #f)
   (list (my-list? ml1) (my-list? ml4) (my-list? bt1) (my-list? bt3) (my-list? 12) (my-list? '(a)))
 )
+
+(
+  "Patterns bound with as"
+  ((1 1 2) (17 #t) (1 2 3 node))
+  (list (match '(1 2) ((list (x as y) z) (list x y z)))
+        (match bt1 (((leaf x) as t) (list x (eq? t bt1))))
+        (match bt2
+          ((node ((node (leaf x) (leaf y)) as left) (leaf z))
+            (list x y z (match left ((node _ _) 'node) (else 'other))))))
+)
+
+(
+  "List patterns with mismatching lengths"
+  (empty (one 1) (two 1 2) (many 1 2 (3 4)) other other)
+  (define (match-list x)
+    (match x
+      ((list) 'empty)
+      ((list a) (list 'one a))
+      ((list a b) (list 'two a b))
+      ((list a b . r) (list 'many a b r))
+      (else 'other)))
+  (list (match-list '())
+        (match-list '(1))
+        (match-list '(1 2))
+        (match-list '(1 2 3 4))
+        (match-list 5)
+        (match-list "abc"))
+)
+
+(
+  "Nested list patterns"
+  (6 flat 2 0 none)
+  (list (match '((1 2) 3) ((list (list a) b) 'short) ((list (list a b) c) (+ a b c)))
+        (match '(1 2) ((list (list a) b) 'nested) (else 'flat))
+        (match '(1 . 2) ((list a) 'one) ((list a . b) b))
+        (match '() ((list 'a) 1) (else 0))
+        (match '(1) ((list _ _) 'two) ((list ,(+ 1 1)) 'one) (else 'none)))
+)
+

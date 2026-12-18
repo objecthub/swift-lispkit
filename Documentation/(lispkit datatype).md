@@ -121,11 +121,11 @@ pattern   =  '_'                                ; wildcard
           |  vector                             ; literal vector
           |  `'` expr                           ; constant expression
           |  `,` expr                           ; value (result of evaluating expr)
-          |  pattern `as` var                   ; pattern bound to variable
+          |  `(` pattern `as` var `)`           ; pattern bound to variable
           |  `(` `list` pattern ... `)`         ; list pattern
           |  `(` `list` pattern ... `.` var `)` ; list pattern with rest
           |  `(` `list` pattern ... `.` `_` `)` ; list pattern with unbound rest
           |  `(` constr pattern ... `)`         ; variant pattern
 ```
 
-`match` iterates through the cases and executes the sequence of statements _stat ..._ of the first case whose pattern is matching `expr` and whose guard _condition_ evaluates to true. The value returned by this sequence of statements is returned by `match`.
+`match` iterates through the cases and executes the sequence of statements _stat ..._ of the first case whose pattern is matching `expr` and whose guard _condition_ evaluates to true. The value returned by this sequence of statements is returned by `match`. A list pattern only matches a proper or improper list with the given number of elements; it fails to match shorter lists and values that are not lists.
