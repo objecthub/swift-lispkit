@@ -71,3 +71,13 @@
         (environment-lookup (interaction-environment) 'd)
         (environment-documentation (interaction-environment) 'd))
 )
+
+(
+  "Macros with internal function definitions in environments without lambda"
+  (3 4 #t)
+  (define e (environment '(only (lispkit base) quote) '(lispkit record)))
+  (eval '(define-record-type point (make-point x y) point? (x point-x) (y point-y)) e)
+  (list (eval '(point-x (make-point 3 4)) e)
+        (eval '(point-y (make-point 3 4)) e)
+        (eval '(point? (make-point 3 4)) e))
+)

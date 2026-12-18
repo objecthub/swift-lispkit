@@ -45,6 +45,10 @@ public final class LibraryManager: TrackedObject, CustomStringConvertible {
   /// Set of unknown libraries
   private var unknownLibraries: Set<Expr>
 
+  /// The environment in which library definition files are evaluated; see
+  /// `libraryLoadEnvironment()`
+  private var loadEnvironment: Environment? = nil
+
   /// Initialize a new library manager for the given context.
   internal init(for context: Context) {
     self.context = context
@@ -112,7 +116,7 @@ public final class LibraryManager: TrackedObject, CustomStringConvertible {
       do {
         _ = try self.context.evaluator.machine.eval(
                   file: self.context.fileHandler.libraryFilePath(forFile: filename) ?? filename,
-                  in: self.context.global)
+                  in: .global(try self.libraryLoadEnvironment()))
       } catch let error as RuntimeError {
         throw error.attach(library: name)
       } catch let error {
@@ -121,6 +125,21 @@ public final class LibraryManager: TrackedObject, CustomStringConvertible {
     }
   }
   
+  /// Returns the environment in which library definition files are evaluated. It imports
+  /// `(lispkit core)`, so that `define-library` is bound whatever the interaction
+  /// environment binds. Evaluating these files in the interaction environment would compile
+  /// the declarations of a library, such as `(import (lispkit base))`, as top-level forms of
+  /// the interaction environment if `define-library` is not bound there.
+  private func libraryLoadEnvironment() throws -> Environment {
+    if let environment = self.loadEnvironment {
+      return environment
+    }
+    let environment = Environment(in: self.context)
+    try environment.import(["lispkit", "core"])
+    self.loadEnvironment = environment
+    return environment
+  }
+
   /// Register library with the given name and library declarations.
   public func register(name: Expr, declarations: Expr, origin: String) throws {
     let library = try Library(name: name,
@@ -202,5 +221,6 @@ public final class LibraryManager: TrackedObject, CustomStringConvertible {
     }
     self.libraries.removeAll()
     self.unknownLibraries.removeAll()
+    self.loadEnvironment = nil
   }
 }
