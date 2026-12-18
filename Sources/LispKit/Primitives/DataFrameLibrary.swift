@@ -347,7 +347,10 @@ public final class DataFrameLibrary: NativeLibrary {
 
   /// Converts a Scheme value into a Swift value of a column of the given kind.
   private func value(_ expr: Expr, kind: Kind) throws -> Any? {
-    if expr.isFalse && kind != .boolean {
+    // Void denotes a missing value in all columns; `#f` also does, except in boolean columns
+    if case .void = expr {
+      return nil
+    } else if expr.isFalse && kind != .boolean {
       return nil
     }
     switch kind {
@@ -392,7 +395,7 @@ public final class DataFrameLibrary: NativeLibrary {
   /// Converts a Scheme value into a Swift value of an array or object column.
   private func any(_ expr: Expr) throws -> Any? {
     switch expr {
-      case .false:
+      case .false, .void:
         return nil
       case .true:
         return true
@@ -424,7 +427,7 @@ public final class DataFrameLibrary: NativeLibrary {
     for value in values {
       let k: Kind
       switch value {
-        case .false:
+        case .false, .void:
           continue
         case .true:
           k = .boolean
@@ -543,10 +546,11 @@ public final class DataFrameLibrary: NativeLibrary {
 
   // MARK: - Conversions: Swift to Scheme
 
-  /// Converts a value of a data frame into a Scheme value.
-  private func expr(_ value: Any?) -> Expr {
+  /// Converts a value of a data frame into a Scheme value; `missing` is returned for a
+  /// missing value.
+  private func expr(_ value: Any?, missing: Expr = .false) -> Expr {
     guard let value else {
-      return .false
+      return missing
     }
     switch value {
       case let x as Int:
@@ -563,11 +567,11 @@ public final class DataFrameLibrary: NativeLibrary {
       case let x as Data:
         return .bytes(MutableBox([UInt8](x)))
       case let x as [Any?]:
-        return .makeList(Exprs(x.map(self.expr)))
+        return .makeList(Exprs(x.map { self.expr($0, missing: missing) }))
       case let x as [String : Any?]:
         var res = Exprs()
         for (k, v) in x.sorted(by: { $0.key < $1.key }) {
-          res.append(.pair(self.symbol(k), self.expr(v)))
+          res.append(.pair(self.symbol(k), self.expr(v, missing: missing)))
         }
         return .makeList(res)
       case let x as Int64:
@@ -579,25 +583,25 @@ public final class DataFrameLibrary: NativeLibrary {
         let mirror = Mirror(reflecting: value)
         if mirror.displayStyle == .optional {
           if let child = mirror.children.first {
-            return self.expr(child.value)
+            return self.expr(child.value, missing: missing)
           }
-          return .false
+          return missing
         }
         return .makeString(String(describing: value))
     }
   }
 
-  private func columnVector(_ column: AnyColumn) -> Expr {
+  private func columnVector(_ column: AnyColumn, missing: Expr = .false) -> Expr {
     var exprs = Exprs()
     exprs.reserveCapacity(column.count)
     for i in 0..<column.count {
-      exprs.append(self.expr(column[i]))
+      exprs.append(self.expr(column[i], missing: missing))
     }
     return .vector(Collection(kind: .vector, exprs: exprs))
   }
 
-  private func row(_ frame: DataFrame, _ i: Int) -> Expr {
-    return .makeList(Exprs(frame.columns.map { self.expr($0[i]) }))
+  private func row(_ frame: DataFrame, _ i: Int, missing: Expr = .false) -> Expr {
+    return .makeList(Exprs(frame.columns.map { self.expr($0[i], missing: missing) }))
   }
 
   private func wrap(_ frame: DataFrame) -> Expr {
@@ -918,15 +922,16 @@ public final class DataFrameLibrary: NativeLibrary {
     return .makeBoolean(try self.dataFrame(expr).indexOfColumn(try self.name(name)) != nil)
   }
 
-  private func dataFrameColumn(expr: Expr, name: Expr) throws -> Expr {
+  private func dataFrameColumn(expr: Expr, name: Expr, missing: Expr?) throws -> Expr {
     let frame = try self.dataFrame(expr)
-    return self.columnVector(frame.columns[try self.columnIndex(frame, name)])
+    return self.columnVector(frame.columns[try self.columnIndex(frame, name)],
+                             missing: missing ?? .false)
   }
 
-  private func dataFrameRef(expr: Expr, row: Expr, name: Expr) throws -> Expr {
+  private func dataFrameRef(expr: Expr, row: Expr, name: Expr, missing: Expr?) throws -> Expr {
     let frame = try self.dataFrame(expr)
     let column = frame.columns[try self.columnIndex(frame, name)]
-    return self.expr(column[try self.rowIndex(frame, row)])
+    return self.expr(column[try self.rowIndex(frame, row)], missing: missing ?? .false)
   }
 
   private func dataFrameMissing(expr: Expr, row: Expr, name: Expr) throws -> Expr {
@@ -953,24 +958,26 @@ public final class DataFrameLibrary: NativeLibrary {
     return .makeList(res)
   }
 
-  private func dataFrameRow(expr: Expr, row: Expr) throws -> Expr {
+  private func dataFrameRow(expr: Expr, row: Expr, missing: Expr?) throws -> Expr {
     let frame = try self.dataFrame(expr)
-    return self.row(frame, try self.rowIndex(frame, row))
+    return self.row(frame, try self.rowIndex(frame, row), missing: missing ?? .false)
   }
 
-  private func dataFrameToRows(expr: Expr) throws -> Expr {
+  private func dataFrameToRows(expr: Expr, missing: Expr?) throws -> Expr {
     let frame = try self.dataFrame(expr)
     var res = Exprs()
     res.reserveCapacity(frame.rows.count)
     for i in 0..<frame.rows.count {
-      res.append(self.row(frame, i))
+      res.append(self.row(frame, i, missing: missing ?? .false))
     }
     return .makeList(res)
   }
 
-  private func dataFrameToColumns(expr: Expr) throws -> Expr {
+  private func dataFrameToColumns(expr: Expr, missing: Expr?) throws -> Expr {
     let frame = try self.dataFrame(expr)
-    return .makeList(Exprs(frame.columns.map { .pair(.makeString($0.name), self.columnVector($0)) }))
+    return .makeList(Exprs(frame.columns.map {
+      .pair(.makeString($0.name), self.columnVector($0, missing: missing ?? .false))
+    }))
   }
 
   // MARK: - Transforming data frames

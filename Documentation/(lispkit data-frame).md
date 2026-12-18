@@ -61,11 +61,23 @@ This displays the following table:
 
 Procedure `data-frame-column-types` returns `other` for columns of other types; such columns can be created by the TabularData framework, but their values can only be accessed in the form of strings.
 
-**Missing values**, e.g. empty cells in CSV files or `null` in JSON data, are represented by `#f`. In boolean columns, `#f` also represents the value _false_; procedure `data-frame-missing?` distinguishes the two cases.
+**Missing values** are cells without a value, e.g. empty cells in CSV files or `null` in JSON data.
+
+  - _Reading values:_ missing values are represented by `#f`. In boolean columns, `#f` also represents the value _false_; procedure `data-frame-missing?` distinguishes the two cases. The procedures `data-frame-ref`, `data-frame-row`, `data-frame-column`, `data-frame->rows` and `data-frame->columns` accept an optional last argument _missing_, the value returned for missing values instead of `#f`. With `(void)`, for instance, missing values are distinct from _false_.
+  - _Creating data frames:_ procedures that create data frames from Scheme values (`make-data-frame`, `rows->data-frame`, `data-frame-set-column`, `data-frame-update-column`, `data-frame-compute-column` and `data-frame-append-rows`) treat the void value and `#f` as missing values. In boolean columns, `#f` denotes _false_, so only void denotes a missing value there.
+  - _Calling procedures:_ `data-frame-filter`, `data-frame-for-each`, `data-frame-update-column` and `data-frame-compute-column` pass `#f` to their procedure argument for missing values.
+
+```scheme
+(define flags
+  (rows->data-frame '(name flag) (list (list "a" #t) (list "b" #f) (list "c" (void)))))
+(data-frame-column flags "flag")  ⇒  #(#t #f #f)
+(data-frame-column flags "flag" 'none)  ⇒  #(#t #f none)
+(data-frame-missing-count flags "flag")  ⇒  1
+```
 
 **Rows** are identified by their index, starting at 0. Procedures returning rows represent them as lists of values, in the order of the columns.
 
-**Column types are inferred** when data frames are created from Scheme values, e.g. by `make-data-frame`, unless types are specified explicitly. Values `#f` are ignored for the inference. A column is an `integer` column if all its values are fixnums, a `double` column if all its values are real numbers, a `string` column if all its values are strings or symbols, a `date` column for date-time objects, a `data` column for bytevectors, and an `array` column for lists and vectors. A column only consisting of booleans is a `boolean` column, in which `#f` denotes _false_. Columns with values of different types are rejected.
+**Column types are inferred** when data frames are created from Scheme values, e.g. by `make-data-frame`, unless types are specified explicitly. Missing values, i.e. `#f` and void, are ignored for the inference. A column is an `integer` column if all its values are fixnums, a `double` column if all its values are real numbers, a `string` column if all its values are strings or symbols, a `date` column for date-time objects, a `data` column for bytevectors, and an `array` column for lists and vectors. A column only consisting of booleans and missing values is a `boolean` column, in which `#f` denotes _false_; so is a column without any values, e.g. one consisting of void values only. Columns with values of different types are rejected.
 
 **Options** of the procedures for reading and writing CSV and JSON data and for formatting data frames are association lists mapping option names (symbols) to values, e.g. `((delimiter . #\;) (header . #f))`. Options with several values are written as lists, e.g. `(missing "" "NA")`.
 
@@ -83,7 +95,7 @@ Returns `#t` if _obj_ is a data frame; `#f` otherwise.
 **(make-data-frame _columns_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
 **(make-data-frame _columns types_)**  
 
-Returns a new data frame with the given _columns_. _columns_ is an association list mapping column names to lists or vectors of values, i.e. it has the form `((name value ...) ...)`. All columns need to have the same number of values. _types_ is an association list mapping column names to column types; the types of columns not listed in _types_ are inferred from their values.
+Returns a new data frame with the given _columns_. _columns_ is an association list mapping column names to lists or vectors of values, i.e. it has the form `((name value ...) ...)`. All columns need to have the same number of values. Void and `#f` denote missing values, except for `#f` in boolean columns. _types_ is an association list mapping column names to column types; the types of columns not listed in _types_ are inferred from their values.
 
 ```scheme
 (define cities
@@ -99,12 +111,15 @@ Returns a new data frame with the given _columns_. _columns_ is an association l
 **(rows->data-frame _names rows_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
 **(rows->data-frame _names rows types_)**  
 
-Returns a new data frame with columns named _names_ and the given _rows_. _rows_ is a list of rows, each being a list or vector of values, one for each column. _types_ is an association list mapping column names to column types; the types of columns not listed in _types_ are inferred from their values.
+Returns a new data frame with columns named _names_ and the given _rows_. _rows_ is a list of rows, each being a list or vector of values, one for each column. Void and `#f` denote missing values, except for `#f` in boolean columns. _types_ is an association list mapping column names to column types; the types of columns not listed in _types_ are inferred from their values.
 
 ```scheme
 (define d (rows->data-frame '(x y) '((1 "a") (2.5 #f))))
 (data-frame-column-types d)  ⇒  (("x" . double) ("y" . string))
 (data-frame->rows d)  ⇒  ((1.0 "a") (2.5 #f))
+(define e (rows->data-frame '(x y) (list (list 1 #t) (list (void) (void)))))
+(data-frame-column-types e)  ⇒  (("x" . integer) ("y" . boolean))
+(data-frame->rows e 'na)  ⇒  ((1 #t) (na na))
 ```
 
 
@@ -256,22 +271,25 @@ Returns an association list mapping the names of the columns of data frame _df_ 
 Returns `#t` if data frame _df_ has a column named _name_; `#f` otherwise.
 
 **(data-frame-column _df name_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
+**(data-frame-column _df name missing_)**  
 
-Returns a new vector containing the values of column _name_ of data frame _df_.
+Returns a new vector containing the values of column _name_ of data frame _df_. Missing values are represented by _missing_ (default: `#f`).
 
 **(data-frame-ref _df row name_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
+**(data-frame-ref _df row name missing_)**  
 
-Returns the value of column _name_ in row _row_ of data frame _df_.
+Returns the value of column _name_ in row _row_ of data frame _df_, or _missing_ (default: `#f`) if the value is missing.
 
 **(data-frame-missing? _df row name_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
 
-Returns `#t` if the value of column _name_ in row _row_ of data frame _df_ is missing; `#f` otherwise.
+Returns `#t` if the value of column _name_ in row _row_ of data frame _df_ is missing; returns `#f` otherwise.
 
 ```scheme
 (data-frame-ref df 1 "member")  ⇒  #f
 (data-frame-missing? df 1 "member")  ⇒  #f
 (data-frame-ref df 1 "age")  ⇒  #f
 (data-frame-missing? df 1 "age")  ⇒  #t
+(data-frame-ref df 1 "age" (void))  ⇒  #<void>
 ```
 
 **(data-frame-missing-count _df name_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
@@ -287,16 +305,19 @@ Returns a list of the distinct values of column _name_ of data frame _df_ in the
 ```
 
 **(data-frame-row _df row_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
+**(data-frame-row _df row missing_)**  
 
-Returns the values of row _row_ of data frame _df_ as a list.
+Returns the values of row _row_ of data frame _df_ as a list. Missing values are represented by _missing_ (default: `#f`).
 
 **(data-frame->rows _df_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
+**(data-frame->rows _df missing_)**  
 
-Returns the rows of data frame _df_ as a list of lists of values.
+Returns the rows of data frame _df_ as a list of lists of values. Missing values are represented by _missing_ (default: `#f`).
 
 **(data-frame->columns _df_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
+**(data-frame->columns _df missing_)**  
 
-Returns the columns of data frame _df_ as an association list mapping column names to vectors of values.
+Returns the columns of data frame _df_ as an association list mapping column names to vectors of values. Missing values are represented by _missing_ (default: `#f`).
 
 ```scheme
 (data-frame->columns (make-data-frame '((a 1 2) (b "x" "y"))))
@@ -306,7 +327,7 @@ Returns the columns of data frame _df_ as an association list mapping column nam
 **(data-frame-for-each _df proc_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
 **(data-frame-for-each _df proc names_)**  
 
-Calls _proc_ for every row of data frame _df_, in order. _proc_ receives the values of the columns _names_ (default: all columns) as arguments.
+Calls _proc_ for every row of data frame _df_, in order. _proc_ receives the values of the columns _names_ (default: all columns) as arguments, with `#f` for missing values.
 
 
 ## Transforming data frames
@@ -326,12 +347,12 @@ Returns a data frame in which column _name_ of data frame _df_ is renamed to _ne
 **(data-frame-set-column _df name values_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
 **(data-frame-set-column _df name values type_)**  
 
-Returns a data frame in which column _name_ of data frame _df_ has the given _values_, a list or vector with one value per row. If _df_ has a column _name_, it is replaced; otherwise, a new column is appended. _type_ is the type of the column; if it is not provided, the type is inferred from _values_.
+Returns a data frame in which column _name_ of data frame _df_ has the given _values_, a list or vector with one value per row; void and `#f` denote missing values, except for `#f` in boolean columns. If _df_ has a column _name_, it is replaced; otherwise, a new column is appended. _type_ is the type of the column; if it is not provided, the type is inferred from _values_.
 
 **(data-frame-update-column _df name proc_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
 **(data-frame-update-column _df name proc type_)**  
 
-Returns a data frame in which the values of column _name_ of data frame _df_ are replaced with the results of applying _proc_ to them. _type_ is the type of the new column; if it is not provided, the type is inferred from the new values.
+Returns a data frame in which the values of column _name_ of data frame _df_ are replaced with the results of applying _proc_ to them. _proc_ receives `#f` for missing values; it can return `(void)` for a missing value, also in boolean columns. _type_ is the type of the new column; if it is not provided, the type is inferred from the new values.
 
 ```scheme
 (data-frame-column (data-frame-update-column df "age" (lambda (a) (and a (* a 2)))) "age")
@@ -341,7 +362,7 @@ Returns a data frame in which the values of column _name_ of data frame _df_ are
 **(data-frame-compute-column _df name names proc_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
 **(data-frame-compute-column _df name names proc type_)**  
 
-Returns a data frame with a column _name_ whose values are computed by _proc_. For every row, _proc_ receives the values of the columns _names_ of data frame _df_ as arguments. If _df_ has a column _name_, it is replaced; otherwise, a new column is appended. _type_ is the type of the column; if it is not provided, the type is inferred from the computed values.
+Returns a data frame with a column _name_ whose values are computed by _proc_. For every row, _proc_ receives the values of the columns _names_ of data frame _df_ as arguments, with `#f` for missing values; it can return `(void)` for a missing value. If _df_ has a column _name_, it is replaced; otherwise, a new column is appended. _type_ is the type of the column; if it is not provided, the type is inferred from the computed values.
 
 ```scheme
 (data-frame-column
@@ -354,7 +375,7 @@ Returns a data frame with a column _name_ whose values are computed by _proc_. F
 **(data-frame-filter _df pred_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
 **(data-frame-filter _df pred names_)**  
 
-Returns a data frame consisting of the rows of data frame _df_ for which _pred_ returns true. For every row, _pred_ receives the values of the columns _names_ (default: all columns) as arguments.
+Returns a data frame consisting of the rows of data frame _df_ for which _pred_ returns true. For every row, _pred_ receives the values of the columns _names_ (default: all columns) as arguments, with `#f` for missing values.
 
 **(data-frame-select-rows _df indices_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
 
@@ -390,7 +411,7 @@ Returns a data frame consisting of the rows of data frame _df_ followed by the r
 
 **(data-frame-append-rows _df rows_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
 
-Returns a data frame consisting of the rows of data frame _df_ followed by _rows_, a list of rows, each being a list or vector of values, one for each column of _df_.
+Returns a data frame consisting of the rows of data frame _df_ followed by _rows_, a list of rows, each being a list or vector of values, one for each column of _df_. Void and `#f` denote missing values, except for `#f` in boolean columns.
 
 **(data-frame-join _df other on_)** &nbsp;&nbsp;&nbsp; <span style="float:right;text-align:rigth;">[procedure]</span>  
 **(data-frame-join _df other on kind_)**  

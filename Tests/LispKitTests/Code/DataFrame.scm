@@ -56,6 +56,36 @@
 )
 
 (
+  "Void as missing value"
+  ((("b" . boolean) ("n" . integer) ("e" . boolean)) (#t #f #t) (#f #f #t) (#t #f #f)
+   (#t V V) (#f 1 V) #(V 1 V)
+   ((#t V V) (#f 1 V) (V V V))
+   (("b" . #(#t #f V)) ("n" . #(V 1 V)) ("e" . #(V V V)))
+   V #f)
+  (define vf (rows->data-frame '("b" "n" "e")
+                               (list (list #t (void) (void))
+                                     (list #f 1 (void))
+                                     (list (void) (void) (void)))))
+  (define (unvoid x)
+    (cond ((eq? x (void)) 'V)
+          ((pair? x) (cons (unvoid (car x)) (unvoid (cdr x))))
+          ((vector? x) (vector-map unvoid x))
+          (else x)))
+  (unvoid
+    (list (data-frame-column-types vf)
+          (map (lambda (i) (data-frame-missing? vf i "n")) '(0 1 2))
+          (map (lambda (i) (data-frame-missing? vf i "b")) '(0 1 2))
+          (list (data-frame-ref vf 0 "b") (data-frame-ref vf 1 "b") (data-frame-ref vf 2 "b"))
+          (data-frame-row vf 0 (void))
+          (data-frame-row vf 1 (void))
+          (data-frame-column vf "n" (void))
+          (data-frame->rows vf (void))
+          (data-frame->columns vf (void))
+          (data-frame-ref vf 2 "b" (void))
+          (data-frame-ref vf 2 "b")))
+)
+
+(
   "Accessing values"
   (#(34 #f 29 41 23) 34 #f #t #f #f ("Alice" "Zurich" 34 88.5 #t) 1 ("Zurich" "Basel" "Bern") #t #f)
   (list (data-frame-column df "age")
