@@ -50,13 +50,51 @@ public final class Parser {
     self.sourceId = sourceId
   }
   
-  /// Returns true if the scanner has reached the end of the input.
+  /// Error found while skipping datum comments in `finished`; it is thrown by the next
+  /// invocation of `parse`.
+  private var deferredError: Error? = nil
+  
+  /// Returns true if the scanner has reached the end of the input. Datum comments `#;<datum>`
+  /// are skipped first, so that input ending with datum comments is finished.
   public var finished: Bool {
-    return !self.scanner.hasNext()
+    if self.deferredError == nil {
+      do {
+        try self.skipDatumComments(inList: false)
+      } catch let error {
+        self.deferredError = error
+      }
+    }
+    return self.deferredError == nil && !self.scanner.hasNext()
+  }
+  
+  /// Skips datum comments `#;<datum>` at the current position. Datum comments can be
+  /// nested, e.g. `#; #; a b` skips both `a` and `b`. If the input ends before all commented
+  /// out datums were found, a missing closing parenthesis is reported within a list (so that
+  /// a REPL can keep on reading input), and an empty input otherwise.
+  private func skipDatumComments(inList: Bool) throws {
+    var pending = 0
+    while true {
+      if self.scanner.hasToken(.hashsemi) {
+        self.scanner.next()
+        pending += 1
+      } else if pending == 0 {
+        return
+      } else if self.scanner.hasToken(.eof) {
+        throw RuntimeError.syntax(inList ? .closingParenthesisMissing : .empty,
+                                  at: self.sourcePosition)
+      } else {
+        _ = try self.parse()
+        pending -= 1
+      }
+    }
   }
   
   /// Parses the next expression.
   public func parse(_ prescan: Bool = true) throws -> Expr {
+    if let error = self.deferredError {
+      self.deferredError = nil
+      throw error
+    }
     var res: Expr
     let token = self.scanner.token
     let pos = self.sourcePosition
@@ -70,8 +108,7 @@ public final class Parser {
       case .eof:
         throw RuntimeError.syntax(.empty, at: pos)
       case .hashsemi:
-        self.scanner.next()
-        _ = try self.parse()
+        try self.skipDatumComments(inList: false)
         return try self.parse(prescan)
       case .ident:
         res = .symbol(
@@ -101,12 +138,15 @@ public final class Parser {
       case .lparen:
         self.scanner.next()
         var exprs = Exprs()
+        try self.skipDatumComments(inList: true)
         while !self.scanner.hasToken(.eof, .rparen, .dot) {
           exprs.append(try self.parse())
+          try self.skipDatumComments(inList: true)
         }
         if self.scanner.hasToken(.dot) {
           self.scanner.next()
           res = Expr.makeList(exprs, append: try self.parse())
+          try self.skipDatumComments(inList: true)
         } else {
           res = Expr.makeList(exprs)
         }
@@ -119,8 +159,10 @@ public final class Parser {
       case .hashlparen:
         self.scanner.next()
         var exprs = Exprs()
+        try self.skipDatumComments(inList: true)
         while !self.scanner.hasToken(.eof, .rparen) {
           exprs.append(try self.parse().datum)
+          try self.skipDatumComments(inList: true)
         }
         guard self.scanner.hasToken(.rparen) else {
           throw RuntimeError.syntax(.closingParenthesisMissing, at: self.sourcePosition)
@@ -129,8 +171,10 @@ public final class Parser {
       case .hashglparen:
         self.scanner.next()
         var exprs = Exprs()
+        try self.skipDatumComments(inList: true)
         while !self.scanner.hasToken(.eof, .rparen) {
           exprs.append(try self.parse().datum)
+          try self.skipDatumComments(inList: true)
         }
         guard self.scanner.hasToken(.rparen) else {
           throw RuntimeError.syntax(.closingParenthesisMissing, at: self.sourcePosition)
@@ -139,6 +183,7 @@ public final class Parser {
       case .u8lparen:
         self.scanner.next()
         var bytes = [UInt8]()
+        try self.skipDatumComments(inList: true)
         while self.scanner.hasToken(.int) {
           let number = self.scanner.token.intVal
           guard number >= 0 && number <= 255 else {
@@ -146,6 +191,7 @@ public final class Parser {
           }
           bytes.append(UInt8(number))
           self.scanner.next()
+          try self.skipDatumComments(inList: true)
         }
         guard self.scanner.hasToken(.rparen) else {
           throw RuntimeError.syntax(.closingParenthesisMissing, at: self.sourcePosition)

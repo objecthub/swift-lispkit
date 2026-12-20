@@ -75,6 +75,69 @@ class SmallTests: LispKitTestCase {
     }
   }
 
+  /// Datum comments `#;<datum>` are skipped wherever whitespace is allowed.
+  func testDatumComments() {
+    let cases: [(String, String)] = [
+      ("'(a #;b c)", "(a c)"),
+      ("'(a #;b)", "(a)"),
+      ("'(#;a)", "()"),
+      ("'(#;a b)", "(b)"),
+      ("'(a #;b . c)", "(a . c)"),
+      ("'(a . #;b c)", "(a . c)"),
+      ("'(a . b #;c #;d)", "(a . b)"),
+      ("'#(1 #;2 3)", "#(1 3)"),
+      ("'#(1 #;2)", "#(1)"),
+      ("'#(#;1)", "#()"),
+      ("#u8(1 #;2 3)", "#u8(1 3)"),
+      ("#u8(1 #;(2 x) 3 #;4)", "#u8(1 3)"),
+      ("#u8(#;1)", "#u8()"),
+      ("'(a #;#;b c d)", "(a d)"),
+      ("'(a #; #; b c)", "(a)"),
+      ("'(#;#;#;a b c)", "()"),
+      ("'#;a b", "b"),
+      ("'(a #;'q #;`(x ,y) b)", "(a b)"),
+      ("'(a #;\"s\" #;#(1 2) #;#\\x b)", "(a b)"),
+      ("'(a #;#|block|# b c)", "(a c)"),
+      ("'(1 #; ; line comment\n 2 3)", "(1 3)"),
+      ("(+ 1 #;2 3)", "4"),
+      ("#;(foo) 42", "42"),
+      ("(list 1 2) #;(list 3)", "(1 2)"),
+      ("(list 1 2) #;(list 3) #;(list 4)", "(1 2)"),
+      ("(read (open-input-string \"#;a b\"))", "b"),
+      ("(read (open-input-string \"(a #;b)\"))", "(a)"),
+      ("(let ((p (open-input-string \"#;x 1 #;y 2\"))) (list (read p) (read p)))", "(1 2)"),
+      ("(eof-object? (read (open-input-string \"#;a\")))", "#t"),
+      ("(eof-object? (read (open-input-string \"#;#;a b\")))", "#t"),
+    ]
+    for (source, expected) in cases {
+      XCTAssertEqual(self.eval(source), self.value(expected), source)
+    }
+    XCTAssertEqual(self.eval("#;(foo) #;(bar)"), .void)
+    assertStackEmpty()
+  }
+
+  /// Datum comments must be followed by a datum.
+  func testMalformedDatumComments() {
+    let cases: [(String, SyntaxError)] = [
+      ("'(a #;)", .unexpectedClosingParenthesis),
+      ("'(a . #;b)", .unexpectedClosingParenthesis),
+      ("'(a #;", .closingParenthesisMissing),
+      ("'(a #;b", .closingParenthesisMissing),
+      ("'#(a #;", .closingParenthesisMissing),
+      ("#u8(1 #;", .closingParenthesisMissing),
+      ("#;", .empty),
+      ("(+ 1 2) #;", .empty),
+    ]
+    for (source, expected) in cases {
+      let res = self.eval(source)
+      guard case .error(let err) = res, case .syntax(let error) = err.descriptor else {
+        XCTFail("expected a syntax error for \(source), got \(res)")
+        continue
+      }
+      XCTAssertEqual(error, expected, source)
+    }
+  }
+
   /// A backslash followed by whitespace that does not end the line is an illegal escape.
   func testStringIllegalWhitespaceEscape() {
     let res = self.eval("\"abc\\  def\"")
