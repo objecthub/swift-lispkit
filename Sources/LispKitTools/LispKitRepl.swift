@@ -481,7 +481,8 @@ open class LispKitRepl {
     }
     var buffer = ""
     while let line = self.readCommand(withPrompt: buffer.isEmpty) {
-      buffer += line + "\n"
+      // Lines read in basic mode keep their line ending; lines read via `lineReader` do not
+      buffer += line.hasSuffix("\n") ? line : line + "\n"
       // Execute the command
       let res = self.execute(command: buffer)
       // Exit loop if the machine has executed the `exit` function
@@ -491,6 +492,11 @@ open class LispKitRepl {
       } else if case .error(let err) = res,
             context.sources.consoleIsSource(sourceId: err.pos.sourceId),
             case .syntax(.closingParenthesisMissing) = err.descriptor {
+        continue
+      // If a string literal is unterminated (it may span several lines), keep on reading
+      } else if case .error(let err) = res,
+            context.sources.consoleIsSource(sourceId: err.pos.sourceId),
+            case .lexical(.malformedStringLiteral) = err.descriptor {
         continue
       // Else print result
       } else {

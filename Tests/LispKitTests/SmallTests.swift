@@ -37,6 +37,53 @@ class SmallTests: LispKitTestCase {
     assertStackEmpty()
   }
 
+  /// R7RS line continuations in string literals: `\`, optional intraline whitespace, a line
+  /// ending, and the next line's leading intraline whitespace are all skipped.
+  func testStringLineContinuation() {
+    XCTAssertEqual(self.eval("\"abc\\\n   def\""), self.value("\"abcdef\""))
+    XCTAssertEqual(self.eval("\"abc\\ \t \n \t def\""), self.value("\"abcdef\""))
+    XCTAssertEqual(self.eval("\"abc\\\r\n  def\""), self.value("\"abcdef\""))
+    XCTAssertEqual(self.eval("\"abc\\\r  def\""), self.value("\"abcdef\""))
+    XCTAssertEqual(self.eval("\"a\\n\\\n   b\""), self.value("\"a\\nb\""))
+    XCTAssertEqual(self.eval("\"one \\\n  two \\\n  three\""), self.value("\"one two three\""))
+    XCTAssertEqual(self.eval("\"abc\\\n\""), self.value("\"abc\""))
+    XCTAssertEqual(self.eval("(string-length \"x\\\n    y\")"), self.value("2"))
+    XCTAssertEqual(self.eval("\"abc\\\n\n  def\""), self.value("\"abc\\n  def\""))
+    assertStackEmpty()
+  }
+
+  /// R7RS string literals and `|...|` symbols may contain raw line endings; CR and CRLF are
+  /// read as a single linefeed.
+  func testStringRawLineEndings() {
+    XCTAssertEqual(self.eval("\"abc\n  def\""), self.value("\"abc\\n  def\""))
+    XCTAssertEqual(self.eval("\"abc\r\ndef\""), self.value("\"abc\\ndef\""))
+    XCTAssertEqual(self.eval("\"abc\rdef\""), self.value("\"abc\\ndef\""))
+    XCTAssertEqual(self.eval("\"\n\n\""), self.value("\"\\n\\n\""))
+    XCTAssertEqual(self.eval("(string-length \"a\n\nb\")"), self.value("4"))
+    XCTAssertEqual(self.eval("(symbol->string '|a\nb|)"), self.value("\"a\\nb\""))
+    XCTAssertEqual(self.eval("(let ((x \"line 1\nline 2\")) (string-length x))"),
+                   self.value("13"))
+    assertStackEmpty()
+  }
+
+  /// An unterminated string literal spanning several lines is reported as malformed.
+  func testStringUnterminated() {
+    let res = self.eval("(display \"abc\n  def)")
+    guard case .error(let err) = res, case .lexical(.malformedStringLiteral) = err.descriptor else {
+      XCTFail("expected a malformed string literal error, got \(res)")
+      return
+    }
+  }
+
+  /// A backslash followed by whitespace that does not end the line is an illegal escape.
+  func testStringIllegalWhitespaceEscape() {
+    let res = self.eval("\"abc\\  def\"")
+    guard case .error = res else {
+      XCTFail("expected an error, got \(res)")
+      return
+    }
+  }
+
   /// Instructions must not have payloads that need reference counting; copying them would
   /// otherwise slow down the virtual machine considerably.
   func testInstructionsAreTriviallyCopyable() {

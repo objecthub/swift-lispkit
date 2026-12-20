@@ -192,6 +192,10 @@ final class Interpreter: ContextDelegate, ObservableObject {
            context.sources.consoleIsSource(sourceId: err.pos.sourceId),
            error == .closingParenthesisMissing || error == .unexpectedClosingParenthesis {
           return nil
+        // An unterminated string literal (it may span several lines) is incomplete input
+        } else if case .lexical(.malformedStringLiteral) = err.descriptor,
+                  context.sources.consoleIsSource(sourceId: err.pos.sourceId) {
+          return nil
         } else {
           return ConsoleOutput(kind: .error(self.errorLocation(err, in: context)),
                                text: self.errorMessage(err, in: context))

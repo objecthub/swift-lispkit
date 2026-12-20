@@ -775,8 +775,6 @@ public final class Scanner {
         self.signal(.malformedStringLiteral)
       case .illegalEscapeSequence:
         self.signal(.illegalEscapeSequence)
-      case .illegalEndOfLine:
-        self.signal(.illegalEndOfLine)
       case .illegalHexChar:
         self.signal(.illegalHexCharacter)
       case .unsupported:
@@ -794,8 +792,6 @@ public final class Scanner {
         self.signal(.malformedIdentifier)
       case .illegalEscapeSequence:
         self.signal(.illegalEscapeSequence)
-      case .illegalEndOfLine:
-        self.signal(.illegalEndOfLine)
       case .illegalHexChar:
         self.signal(.illegalHexCharacter)
       case .unsupported:
@@ -808,7 +804,6 @@ public final class Scanner {
     case success(String)
     case malformed
     case illegalEscapeSequence
-    case illegalEndOfLine
     case illegalHexChar
     case unsupported
   }
@@ -860,20 +855,25 @@ public final class Scanner {
           case LE_CH: // escape
             self.nextCh();
             uniChars.append(27)
-          case EOL_CH:
-            self.nextCh();
-          case RET_CH:
+          // Line continuation (R7RS): `\<intraline whitespace>*<line ending>` followed by
+          // `<intraline whitespace>*` is skipped entirely. Line endings were normalized to
+          // EOL_CH by `nextCh`.
+          case SPACE_CH, TAB_CH, EOL_CH:
+            while self.ch == SPACE_CH || self.ch == TAB_CH {
+              self.nextCh()
+            }
+            guard self.ch == EOL_CH else {
+              return .illegalEscapeSequence
+            }
             self.nextCh()
-            if self.ch == EOL_CH {
+            while self.ch == SPACE_CH || self.ch == TAB_CH {
               self.nextCh()
             }
           default:
             return .illegalEscapeSequence
         }
-      } else if self.ch == EOL_CH || self.ch == RET_CH {
-        self.nextCh()
-        return .illegalEndOfLine
       } else {
+        // Raw line endings are part of the literal (R7RS); `nextCh` normalized them to EOL_CH
         uniChars.append(self.ch)
         self.nextCh()
       }
