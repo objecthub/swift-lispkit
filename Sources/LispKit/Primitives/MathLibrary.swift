@@ -1487,7 +1487,7 @@ public final class MathLibrary: NativeLibrary {
       case .float:
         return .flonum(token.floatVal)
       case .complex:
-        return .complex(ImmutableBox(token.complexVal))
+        return Expr.complex(ImmutableBox(token.complexVal)).normalized
       default:
         return .false
     }

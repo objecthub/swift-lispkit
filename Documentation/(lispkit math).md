@@ -411,6 +411,16 @@ These procedures return the numerator or denominator of their rational number `q
 
 ## Complex numbers
 
+Complex number literals can be written in rectangular notation _x1+x2i_ or in polar notation _x1@x2_, where _x1_ and _x2_ are real numbers. In polar notation, _x1_ is the magnitude and _x2_ is the angle of the complex number, i.e. _x1@x2_ denotes the same number as `(make-polar x1 x2)`. Since all complex numbers are inexact in LispKit, a literal in polar notation denotes an inexact number, unless the angle is an exact zero; in this case, the literal denotes _x1_.
+
+```scheme
+1+2i                     ⇒  1.0+2.0i
+2@1                      ⇒  1.0806046117362795+1.682941969615793i
+(= 2@1 (make-polar 2 1)) ⇒  #t
+2@0                      ⇒  2
+1/2@0.0                  ⇒  0.5
+```
+
 **(make-rectangular _x1 x2_)** <span style="float:right;text-align:rigth;">[procedure]</span>   
 
 Returns the complex number _x1 + x2 * i_. Since in LispKit, all complex numbers are inexact, `make-rectangular` returns an inexact complex number for all _x1_ and _x2_.

@@ -270,3 +270,75 @@
         (- 9223372036854775806/3 3074457345618258603)
         (/ 9223372036854775807/2 9223372036854775806/2 1/2 2))
 )
+
+(
+  "Polar notation with an exact zero angle keeps the magnitude"
+  (1 -1 1/2 1.5 3/2 16 2 100.0 1 1 +inf.0 -inf.0)
+  '(1@0 -1@0 1/2@0 1.5@0 #e1.5@0 #x10@0 #b10@0 1e2@0 1@-0 1@0/5 +inf.0@0 -inf.0@0)
+)
+
+(
+  "Polar notation with an inexact or non-zero angle"
+  (#t #t #t #t #t #t #t #t)
+  (list (eqv? 1@0.0 1.0) (eqv? #i1@0 1.0) (eqv? -2@0.0 -2.0) (= 2@1 (make-polar 2 1))
+        (= 1/2@-1.5 (make-polar 0.5 -1.5)) (= .5@.5 (make-polar 0.5 0.5))
+        (= #x10@1 (make-polar 16 1)) (= 1@3/4 (make-polar 1 0.75)))
+)
+
+(
+  "Polar notation produces inexact complex numbers"
+  (#t #f 2.0 1.0)
+  (list (complex? 2@1) (exact? 2@1) (magnitude 2@1) (angle 2@1))
+)
+
+(
+  "Polar notation in string->number"
+  (#t 2 1/2 #f #f #f #f #f #f #f)
+  (list (= (string->number "2@1") (make-polar 2 1)) (string->number "10@0" 2)
+        (string->number "1/2@0") (string->number "1@") (string->number "@1")
+        (string->number "1@2@3") (string->number "1@2+3i") (string->number "1+2i@3")
+        (string->number "1@x") (string->number "1@+i"))
+)
+
+(
+  "Malformed polar notation"
+  (error error error error error)
+  (map (lambda (s) (guard (e (#t 'error)) (read (open-input-string s))))
+       '("1@" "1@2@3" "1+2i@3" "+inf.0@" "#e1@1"))
+)
+
+(
+  "Identifiers containing @"
+  ("+i@x" "-i@" "foo@bar" "@" "@1" "+@1" "a@1")
+  (map symbol->string '(+i@x -i@ foo@bar @ @1 +@1 a@1))
+)
+
+(
+  "string->number with signed special numbers"
+  (#t #t +inf.0 -inf.0 #t #t +inf.0 -inf.0 +inf.0 0.5 -150.0)
+  (list (= (string->number "+i") (make-rectangular 0 1))
+        (= (string->number "-i") (make-rectangular 0 -1))
+        (string->number "+inf.0") (string->number "-inf.0")
+        (nan? (string->number "+nan.0")) (nan? (string->number "-nan.0"))
+        (string->number "+inf.0+2i") (string->number "-inf.0-i") (string->number "+inf.0@0")
+        (string->number "+.5") (string->number "-1.5e2"))
+)
+
+(
+  "string->number rejects strings without digits"
+  (#f #f #f #f #f #f #f #f #f #f)
+  (map string->number '("i" "I" "x" "." "+" "-" "+in" "+inf.0x" "e5" "@1"))
+)
+
+(
+  "string->number normalizes complex numbers"
+  (1.0 -2.5 #t)
+  (list (string->number "1+0i") (string->number "-2.5-0.0i") (real? (string->number "3+0i")))
+)
+
+(
+  "Signed special numbers with radix prefixes and in other radixes"
+  (+inf.0 -inf.0 -255 #t #t 255 -255 #f)
+  (list #d+inf.0 #i-inf.0 #x-ff (= #x+i (make-rectangular 0 1)) (= #b-i (make-rectangular 0 -1))
+        (string->number "ff" 16) (string->number "-ff@0" 16) (string->number "i" 16))
+)

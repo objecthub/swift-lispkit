@@ -31,6 +31,10 @@ public final class Scanner {
   /// does constant folding incorrectly for negative NaN values)
   static let negativeNaN = (-1).squareRoot()
   
+  /// Signed infinity and NaN literals; these are the only identifier-like magnitudes of
+  /// complex numbers in polar notation.
+  private static let infNaN: Set<String> = ["+inf.0", "-inf.0", "+nan.0", "-nan.0"]
+  
   /// Input of source code
   private let input: TextInput
   
@@ -131,11 +135,14 @@ public final class Scanner {
         // identifiers starting with +/-, infinity or NaN
         } else if isSubsequentIdent(self.ch) || self.ch == PLUS_CH || self.ch == MINUS_CH {
           self.nextCh()
-          while isSubsequentIdent(self.ch) && self.ch != PLUS_CH && self.ch != MINUS_CH {
+          while isSubsequentIdent(self.ch) && self.ch != PLUS_CH && self.ch != MINUS_CH &&
+                self.ch != AT_CH {
             self.nextCh()
           }
           var realPart: Double?
-          switch self.buffer.stringValue.lowercased() {
+          // `@` only follows infinity or NaN in polar notation; otherwise it's part of an identifier
+          let prefix = self.buffer.stringValue.lowercased()
+          switch self.ch == AT_CH && !Scanner.infNaN.contains(prefix) ? "" : prefix {
             case "-inf.0":
               realPart = -Double.infinity
             case "+inf.0":
@@ -150,6 +157,9 @@ public final class Scanner {
             case "+inf.0i":
               self.token.kind = .complex
               self.token.complexVal = Complex(0.0, Double.infinity)
+            case "-nan.0i", "+nan.0i":
+              self.token.kind = .complex
+              self.token.complexVal = Complex(0.0, Double.nan)
             case "+i":
               self.token.kind = .complex
               self.token.complexVal = Complex(0.0, 1.0)
@@ -173,6 +183,10 @@ public final class Scanner {
               case MINUS_CH:
                 self.nextCh()
                 return scanImaginaryPart(realPart, neg: true)
+              case AT_CH:
+                self.token.kind = .float
+                self.token.floatVal = realPart
+                return scanPolarAngle(10)
               default:
                 self.token.kind = .float
                 self.token.floatVal = realPart
@@ -593,21 +607,182 @@ public final class Scanner {
   }
   
   /// Scans the next characters as a signed integer or floating point number.
+  /// This also covers the forms that start with a sign but no digit: `+i`, `-i`, infinities
+  /// and NaNs (`+inf.0`, `-nan.0`, ...), possibly followed by an imaginary part or an angle, as
+  /// well as the pure imaginary numbers `+inf.0i`, `-inf.0i`, `+nan.0i`, and `-nan.0i`.
   internal func scanSignedNumber(_ radix: Int) {
-    switch self.ch {
-      case MINUS_CH:
-        self.nextCh()
-        self.scanNumber(radix, neg: true, dot: false)
-      case PLUS_CH:
-        self.nextCh()
-        fallthrough
-      default:
-        self.scanNumber(radix, neg: false, dot: false)
+    var neg = false
+    var signed = false
+    if self.ch == PLUS_CH || self.ch == MINUS_CH {
+      neg = self.ch == MINUS_CH
+      signed = true
+      self.nextCh()
+    }
+    if isDigitForRadix(self.ch, radix) || (radix == 10 && self.ch == DOT_CH) {
+      self.scanNumber(radix, neg: neg, dot: false)
+    } else if signed && (self.ch == LI_CH || self.ch == UI_CH ||
+                         self.ch == N_CH || self.ch == UN_CH) {
+      self.scanSignedSpecialNumber(radix, neg: neg)
+    } else {
+      self.signal(.numberExpected)
     }
   }
   
-  /// Scans the next characters as an unsigned integer or floating point number.
+  /// Scans the special numbers `+i`, `-i`, `±inf.0`, `±nan.0`, `±inf.0i`, and `±nan.0i` after
+  /// their sign. Infinities and NaNs may be followed by an imaginary part or an angle.
+  private func scanSignedSpecialNumber(_ radix: Int, neg: Bool) {
+    let start = self.buffer.index - 1
+    while isLetter(self.ch) || isDigit(self.ch) || self.ch == DOT_CH {
+      self.nextCh()
+    }
+    let realPart: Double
+    switch self.buffer.stringStartingAt(start).lowercased() {
+      case "i":
+        self.token.kind = .complex
+        self.token.complexVal = Complex(0.0, neg ? -1.0 : 1.0)
+        return
+      case "inf.0i":
+        self.token.kind = .complex
+        self.token.complexVal = Complex(0.0, neg ? -Double.infinity : Double.infinity)
+        return
+      case "nan.0i":
+        self.token.kind = .complex
+        self.token.complexVal = Complex(0.0, Double.nan)
+        return
+      case "inf.0":
+        realPart = neg ? -Double.infinity : Double.infinity
+      case "nan.0":
+        realPart = neg ? Scanner.negativeNaN : Double.nan
+      default:
+        self.signal(.numberExpected)
+        return
+    }
+    switch self.ch {
+      case PLUS_CH:
+        self.nextCh()
+        self.scanImaginaryPart(realPart, neg: false)
+      case MINUS_CH:
+        self.nextCh()
+        self.scanImaginaryPart(realPart, neg: true)
+      case AT_CH:
+        self.token.kind = .float
+        self.token.floatVal = realPart
+        self.scanPolarAngle(radix)
+      default:
+        self.token.kind = .float
+        self.token.floatVal = realPart
+    }
+  }
+  
+  /// Scans the next characters as an unsigned number, optionally followed by an angle
+  /// `@<real>` which turns the number into the magnitude of a complex number in polar notation.
   private func scanNumber(_ radix: Int, neg: Bool, dot: Bool) {
+    let hasDigits = dot || isDigitForRadix(self.ch, radix) || (radix == 10 && self.ch == DOT_CH)
+    self.scanRectangularNumber(radix, neg: neg, dot: dot)
+    if hasDigits && self.ch == AT_CH {
+      self.scanPolarAngle(radix)
+    }
+  }
+  
+  /// Returns the value of the current token as a double if the token is a real number.
+  private var realTokenValue: Double? {
+    switch self.token.kind {
+      case .int:
+        return Double(self.token.intVal)
+      case .bigint:
+        return self.token.bigIntVal.doubleValue
+      case .rat:
+        return Double(self.token.ratVal.numerator) / Double(self.token.ratVal.denominator)
+      case .bigrat:
+        return self.token.bigRatVal.numerator.doubleValue /
+               self.token.bigRatVal.denominator.doubleValue
+      case .float:
+        return self.token.floatVal
+      default:
+        return nil
+    }
+  }
+  
+  /// Scans the angle of a complex number in polar notation `<magnitude>@<angle>` (R7RS). The
+  /// current token is the magnitude and `self.ch` is `@`. If the angle is an exact zero, the
+  /// magnitude is the result (and remains exact). Otherwise, the result is an inexact complex
+  /// number, or an inexact real number if its imaginary part is zero.
+  private func scanPolarAngle(_ radix: Int) {
+    // Only real numbers can be magnitudes; keep lexical errors of the magnitude
+    guard self.token.kind != .error else {
+      return
+    }
+    let magnitude = self.token
+    guard let abs = self.realTokenValue else {
+      self.signal(.malformedComplexLiteral)
+      return
+    }
+    self.nextCh()
+    // Scan the sign of the angle
+    var neg = false
+    var signed = false
+    if self.ch == PLUS_CH || self.ch == MINUS_CH {
+      neg = self.ch == MINUS_CH
+      signed = true
+      self.nextCh()
+    }
+    // Scan the angle
+    let arg: Double
+    if signed && (self.ch == LI_CH || self.ch == UI_CH || self.ch == N_CH || self.ch == UN_CH) {
+      let start = self.buffer.index - 1
+      while isLetter(self.ch) || isDigit(self.ch) || self.ch == DOT_CH {
+        self.nextCh()
+      }
+      switch self.buffer.stringStartingAt(start).lowercased() {
+        case "inf.0":
+          arg = neg ? -Double.infinity : Double.infinity
+        case "nan.0":
+          arg = neg ? Scanner.negativeNaN : Double.nan
+        default:
+          self.signal(.malformedComplexLiteral)
+          return
+      }
+    } else if isDigitForRadix(self.ch, radix) || (radix == 10 && self.ch == DOT_CH) {
+      self.scanRectangularNumber(radix, neg: neg, dot: false)
+      if self.token.kind == .error {
+        return
+      }
+      if self.token.kind == .int && self.token.intVal == 0 ||
+         self.token.kind == .rat && self.token.ratVal.numerator == 0 {
+        // Exact zero angle: the magnitude is the result
+        guard self.ch != AT_CH else {
+          self.signal(.malformedComplexLiteral)
+          return
+        }
+        self.token = magnitude
+        return
+      }
+      guard let a = self.realTokenValue else {
+        self.signal(.malformedComplexLiteral)
+        return
+      }
+      arg = a
+    } else {
+      self.signal(.malformedComplexLiteral)
+      return
+    }
+    guard self.ch != AT_CH else {
+      self.signal(.malformedComplexLiteral)
+      return
+    }
+    let res = Complex(abs: abs, arg: arg)
+    if res.isReal {
+      self.token.kind = .float
+      self.token.floatVal = res.re
+    } else {
+      self.token.kind = .complex
+      self.token.complexVal = res
+    }
+  }
+  
+  /// Scans the next characters as an unsigned integer, rational, or floating point number, or
+  /// as a complex number in rectangular notation.
+  private func scanRectangularNumber(_ radix: Int, neg: Bool, dot: Bool) {
     var digits: [UInt8] = []
     var isFloat = dot
     let start = self.buffer.index - 1
