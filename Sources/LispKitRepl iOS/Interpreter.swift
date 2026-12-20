@@ -190,7 +190,9 @@ final class Interpreter: ContextDelegate, ObservableObject {
       case .error(let err):
         if case .syntax(let error) = err.descriptor,
            context.sources.consoleIsSource(sourceId: err.pos.sourceId),
-           error == .closingParenthesisMissing || error == .unexpectedClosingParenthesis {
+           error == .closingParenthesisMissing || error == .unexpectedClosingParenthesis ||
+           error == .empty {
+          // `.empty`: the input ends in the middle of a datum (e.g. after `#;` or a quote)
           return nil
         // An unterminated string literal (it may span several lines) is incomplete input
         } else if case .lexical(.malformedStringLiteral) = err.descriptor,

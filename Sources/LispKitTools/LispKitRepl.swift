@@ -493,6 +493,11 @@ open class LispKitRepl {
             context.sources.consoleIsSource(sourceId: err.pos.sourceId),
             case .syntax(.closingParenthesisMissing) = err.descriptor {
         continue
+      // If the input ends in the middle of a datum (e.g. after `#;` or a quote), keep on reading
+      } else if case .error(let err) = res,
+            context.sources.consoleIsSource(sourceId: err.pos.sourceId),
+            case .syntax(.empty) = err.descriptor {
+        continue
       // If a string literal is unterminated (it may span several lines), keep on reading
       } else if case .error(let err) = res,
             context.sources.consoleIsSource(sourceId: err.pos.sourceId),
