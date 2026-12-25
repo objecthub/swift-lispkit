@@ -503,7 +503,7 @@ public final class DateTimeLibrary: NativeLibrary {
     guard let right = try self.asDateComponents(rhs).date else {
       throw RuntimeError.type(rhs, expected: [NativeDateTime.type])
     }
-    return .makeBoolean(left < right)
+    return .makeBoolean(left > right)
   }
   
   private func isDateTimeLessEquals(_ lhs: Expr, _ rhs: Expr) throws -> Expr {
