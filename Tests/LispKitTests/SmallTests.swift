@@ -667,4 +667,75 @@ class SmallTests: LispKitTestCase {
     XCTAssertLessThan(Date().timeIntervalSince(start), 2.0)
   }
 
+  /// Hash values differ between processes, and objects compared by identity have different ones
+  /// after deserializing them. Moving all entries into wrong buckets simulates that a hash
+  /// table was serialized by another process.
+  func testDeserializedHashTablesFindKeys() throws {
+    let context = self.context!
+    func roundTrip(_ table: HashTable) throws -> HashTable {
+      table.buckets = Exprs(table.buckets.suffix(1)) + table.buckets.dropLast()
+      let data = try Serialization(for: .table(table)).serialize()
+      guard case .table(let res) = try Serialization(data: data).deserialize(in: context) else {
+        throw RuntimeError.eval(.cannotSerialize, .table(table))
+      }
+      XCTAssertEqual(res.count, table.count)
+      XCTAssertEqual(res.mutable, table.mutable)
+      XCTAssertEqual(res.bucketCount, table.bucketCount)
+      return res
+    }
+    let makeKeys: [(Int) -> Expr] = [
+      { .makeString("key\($0)") },
+      { .fixnum(Int64($0)) },
+      { .symbol(context.symbols.intern("key\($0)")) },
+      { .vector(Collection(kind: .vector, exprs: [.makeString("key\($0)"), .fixnum(1)])) }
+    ]
+    for equiv in [HashTable.Equivalence.eq, .eqv, .equal] {
+      for makeKey in makeKeys {
+        for mutable in [true, false] {
+          let table = HashTable(equiv: equiv)
+          for i in 0..<20 {
+            table.add(key: makeKey(i), mapsTo: .fixnum(Int64(i)))
+          }
+          let res = try roundTrip(HashTable(copy: table, mutable: mutable))
+          XCTAssertEqual(res.mappings.count, 20)
+          for (key, value) in res.mappings {
+            XCTAssertEqual(res.get(key), .pair(key, value))
+          }
+          if case .equal = equiv {
+            for i in 0..<20 {
+              XCTAssertEqual(res.get(makeKey(i)), .pair(makeKey(i), .fixnum(Int64(i))))
+            }
+          }
+        }
+      }
+    }
+    // A hash table that contains itself, and one that is the key of another one
+    let cyclic = HashTable(equiv: .equal)
+    cyclic.add(key: .makeString("self"), mapsTo: .table(cyclic))
+    let cyclicRes = try roundTrip(cyclic)
+    if case .some(.pair(_, .table(let value))) = cyclicRes.get(.makeString("self")) {
+      XCTAssertTrue(value === cyclicRes)
+    } else {
+      XCTFail("hash table does not contain itself")
+    }
+    cyclic.clean()
+    cyclicRes.clean()
+    let inner = HashTable(equiv: .equal)
+    for i in 0..<20 {
+      inner.add(key: .makeString("key\(i)"), mapsTo: .fixnum(Int64(i)))
+    }
+    let outer = HashTable(equiv: .equal)
+    outer.add(key: .table(inner), mapsTo: .true)
+    let outerRes = try roundTrip(outer)
+    let key = try XCTUnwrap(outerRes.keys.first)
+    XCTAssertNotNil(outerRes.get(key))
+    // Damaged data without buckets
+    let empty = HashTable(buckets: [], count: 0, mutable: true, equiv: .equal)
+    let data = try Serialization(for: .table(empty)).serialize()
+    guard case .table(let emptyRes) = try Serialization(data: data).deserialize(in: context) else {
+      return XCTFail("not a hash table")
+    }
+    XCTAssertNil(emptyRes.get(.makeString("key")))
+  }
+
 }

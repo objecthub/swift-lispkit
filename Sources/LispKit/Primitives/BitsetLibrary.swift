@@ -357,11 +357,14 @@ public struct NativeBitset: CustomExpr {
   /// Internal bitset representation
   public let bitset: Bitset
   
-  init(_ bs: Bitset) {
+  /// Wraps the given bitset without copying it, i.e. changes of `bs` are visible in LispKit
+  /// and vice versa.
+  public init(_ bs: Bitset) {
     self.bitset = bs
   }
   
-  init(copy: Bitset? = nil) {
+  /// Wraps a copy of the given bitset, or a new empty bitset if there is none.
+  public init(copy: Bitset? = nil) {
     self.bitset = copy == nil ? Bitset() : Bitset(copy!)
   }
   

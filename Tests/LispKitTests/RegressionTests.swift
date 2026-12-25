@@ -472,4 +472,65 @@ class RegressionTests: LispKitTestCase {
   func testSRFI152() {
     self.execute(file: "SRFI152")
   }
+
+  /// This file imports LispKit without `@testable`, so this also tests that applications can
+  /// create bitsets.
+  func testNativeBitsets() {
+    let bits = Bitset([1, 5, 100])
+    let shared = NativeBitset(bits)
+    let copy = NativeBitset(copy: bits)
+    bits.add(7)
+    XCTAssertEqual(Array(shared.bitset), [1, 5, 7, 100])
+    XCTAssertEqual(Array(copy.bitset), [1, 5, 100])
+    XCTAssertEqual(Array(NativeBitset().bitset), [])
+  }
+
+  func testBitsetSerialization() throws {
+    let context = try XCTUnwrap(self.context)
+    let bitsets = [[], [0], [1, 5], [50], [1, 5, 63], [1, 5, 64], [1, 5, 100], [127], [128],
+                   [1, 5, 200], [1, 1000], Array(0..<300)]
+    for bits in bitsets {
+      let bitset = Bitset(bits)
+      let bytes = bitset.toData()
+      XCTAssertEqual(Array(Bitset(bytes: bytes)), bits)
+      // Slices whose first index is not 0 and which are not aligned
+      for offset in 1..<20 {
+        let data = Data(repeating: 0xff, count: offset) + bytes + Data(repeating: 0xff, count: 9)
+        let slice = data[offset..<(offset + bytes.count)]
+        XCTAssertEqual(Array(Bitset(bytes: slice)), bits)
+      }
+      let data = try Expr.object(NativeBitset(bitset)).serialization().serialize()
+      let expr = try Serialization(data: data).deserialize(in: context)
+      guard case .object(let object) = expr, let res = object as? NativeBitset else {
+        return XCTFail("not a bitset: \(expr)")
+      }
+      XCTAssertEqual(Array(res.bitset), bits)
+      XCTAssertEqual(res.bitset, bitset)
+      XCTAssertEqual(res.bitset.hashValue, bitset.hashValue)
+      res.bitset.add(70)
+      res.bitset.add(2000)
+      XCTAssertEqual(Array(res.bitset), Set(bits + [70, 2000]).sorted())
+    }
+  }
+
+  /// Equal bitsets have the same hash value, no matter how they were created.
+  func testBitsetsAsKeys() throws {
+    let context = try XCTUnwrap(self.context)
+    for bits in [[], [1, 5], [1, 100], [1, 1000]] {
+      let table = HashTable(equiv: .equal)
+      table.add(key: .object(NativeBitset(Bitset(bits))), mapsTo: .true)
+      let data = try Expr.table(table).serialization().serialize()
+      guard case .table(let res) = try Serialization(data: data).deserialize(in: context) else {
+        return XCTFail("not a hash table")
+      }
+      let bitset = Bitset()
+      for bit in bits {
+        bitset.add(bit)
+      }
+      for key in [bitset, Bitset(bits), Bitset(bytes: bitset.toData())] {
+        XCTAssertNotNil(table.get(.object(NativeBitset(key))), "\(bits)")
+        XCTAssertNotNil(res.get(.object(NativeBitset(key))), "\(bits) after deserialization")
+      }
+    }
+  }
 }

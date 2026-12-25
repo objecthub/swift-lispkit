@@ -143,7 +143,9 @@ public struct Serialization: Codable {
   private final class SerializationContext {
     var unserializable: Expr?
     var symbols: [Symbol : (Int, SerializableSymbol)]
-    var strings: [NSMutableString : (Int, String)]
+    /// Strings are mutable, so they are distinguished by identity, not by content. The
+    /// serialized expression keeps them alive.
+    var strings: [ObjectIdentifier : (Int, String)]
     var bytevectors: [ByteVector : (Int, [UInt8])]
     var vectors: [Collection : (Int, SerializableVector)]
     var tables: [HashTable : (Int, SerializableHashTable)]
@@ -208,11 +210,11 @@ public struct Serialization: Codable {
     }
     
     private func serialize(_ str: NSMutableString) throws -> Int {
-      if let (i, _) = self.strings[str] {
+      if let (i, _) = self.strings[ObjectIdentifier(str)] {
         return i
       }
       let id = self.strings.count
-      self.strings[str] = (id, str as String)
+      self.strings[ObjectIdentifier(str)] = (id, str as String)
       return id
     }
     
@@ -380,14 +382,21 @@ public struct Serialization: Codable {
     var tables: Set<HashTable> = []
     
     func isSerializable(_ expr: Expr) -> Bool {
+      var expr = expr
+      // Iterate along the cdr chain; recursing on the cdr would overflow the system stack
+      // for long lists.
+      while case .pair(let car, let cdr) = expr {
+        guard self.isSerializable(car) else {
+          return false
+        }
+        expr = cdr
+      }
       switch expr {
         case .undef, .void, .eof, .null, .true, .false, .uninit(_), .symbol(_), .fixnum(_),
             .bignum(_), .flonum(_), .complex(_), .char(_), .string(_), .bytes(_):
           return true
         case .rational(let numer, let denom):
-          return numer.isSerializable && denom.isSerializable
-        case .pair(let car, let cdr):
-          return car.isSerializable && cdr.isSerializable
+          return self.isSerializable(numer) && self.isSerializable(denom)
         case .array(let coll):
           if self.vectors.contains(coll) {
             return true
@@ -397,7 +406,7 @@ public struct Serialization: Codable {
           }
           self.vectors.insert(coll)
           for expr in coll.exprs {
-            if !expr.isSerializable {
+            if !self.isSerializable(expr) {
               return false
             }
           }
@@ -410,7 +419,7 @@ public struct Serialization: Codable {
             case .vector, .immutableVector:
               self.vectors.insert(coll)
               for expr in coll.exprs {
-                if !expr.isSerializable {
+                if !self.isSerializable(expr) {
                   return false
                 }
               }
@@ -430,17 +439,17 @@ public struct Serialization: Codable {
           }
           self.tables.insert(table)
           for expr in table.buckets {
-            if !expr.isSerializable {
+            if !self.isSerializable(expr) {
               return false
             }
           }
           return true
         case .values(let vals):
-          return vals.isSerializable
+          return self.isSerializable(vals)
         case .tagged(let tag, let expr):
-          return tag.isSerializable && expr.isSerializable
+          return self.isSerializable(tag) && self.isSerializable(expr)
         case .syntax(_, let expr):
-          return expr.isSerializable
+          return self.isSerializable(expr)
         case .object(let obj):
           return obj is JSON || obj is NativeDateTime || obj is NativeBitset
         default:
@@ -458,6 +467,9 @@ public struct Serialization: Codable {
     var bytevectors: [ByteVector?]
     var vectors: [Collection?]
     var tables: [HashTable?]
+    /// The deserialized hash tables. Hash tables which are part of a key come before the hash
+    /// table with that key, since the hash value of a hash table depends on its buckets.
+    var completedTables: [HashTable] = []
     
     init(context: Context, serialization: Serialization) {
       self.context = context
@@ -470,7 +482,14 @@ public struct Serialization: Codable {
     }
     
     func deserialize() -> Expr {
-      return self.deserialize(self.serialization.serialized)
+      let expr = self.deserialize(self.serialization.serialized)
+      // The serialized buckets are based on hash values which are only valid for the original
+      // keys and the process that computed them. Hash tables can only be rehashed now, since
+      // their keys might have been incomplete before.
+      for table in self.completedTables {
+        table.rehash(max(table.bucketCount, 1))
+      }
+      return expr
     }
     
     private func deserialize(symbol i: Int) -> Symbol {
@@ -542,6 +561,7 @@ public struct Serialization: Codable {
                          equiv: table.equiv.deserialize())
       self.tables[i] = ht
       ht.buckets = Exprs(table.buckets.map{self.deserialize($0)})
+      self.completedTables.append(ht)
       return ht
     }
     

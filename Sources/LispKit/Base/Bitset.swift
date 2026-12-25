@@ -106,39 +106,14 @@ public final class Bitset: Sequence, Equatable, CustomStringConvertible,
     self.capacity = (byteCount - 1) / Bitset.wordSize + 1
     self.wordcount = capacity
     self.data = UnsafeMutablePointer<UInt64>.allocate(capacity: self.capacity)
-    func iterate<T>(_ pointer: T, _ f: (T, Int, Int) -> UInt64) -> Int {
-      var remaining = byteCount
-      var offset = 0
-      for w in 0..<capacity {
-        if remaining < Bitset.wordSize { break }
-        // copy entire word - assumes data is aligned to word boundary
-        let next = offset + Bitset.wordSize
-        var word: UInt64 = f(pointer, offset, w)
-        word = CFSwapInt64LittleToHost(word)
-        remaining -= Bitset.wordSize
-        offset = next
-        data[w] = word
-      }
-      return remaining
+    self.data.initialize(repeating: 0, count: self.capacity)
+    // `bytes` might be unaligned and, if it is a slice, its first index might not be 0
+    bytes.withUnsafeBytes { source in
+      UnsafeMutableRawBufferPointer(start: self.data, count: self.capacity * Bitset.wordSize)
+        .copyMemory(from: source)
     }
-    var remaining = byteCount
-    if remaining > Bitset.wordSize {
-      remaining = bytes.withUnsafeBytes { (pointer: UnsafeRawBufferPointer) -> Int in
-        iterate(pointer) { (pointer, offset, _) in
-          pointer.load(fromByteOffset: offset, as: UInt64.self)
-        }
-      }
-    }
-    if remaining > 0 {
-      // copy last word fragment
-      // manual byte copy is about 50% faster than `copyBytes` with `withUnsafeMutableBytes`
-      var word: UInt64 = 0
-      let offset = byteCount - remaining
-      for b in 0..<remaining {
-        let byte = UInt64(clamping: bytes[offset + b])
-        word = word | (byte << (b * 8))
-      }
-      data[capacity-1] = word
+    for w in 0..<self.capacity {
+      self.data[w] = CFSwapInt64LittleToHost(self.data[w])
     }
     // TODO: shrink bitmap according to MSB
   }
@@ -222,11 +197,11 @@ public final class Bitset: Sequence, Equatable, CustomStringConvertible,
     return mycopy
   }
 
-  // hash value for the bitset
+  // hash value for the bitset; ignores zero words at the end, as they do not matter for equality
   public func hash(into hasher: inout Hasher) {
     let b: UInt64 = 31
     var hash: UInt64 = 0
-    for i in 0..<wordcount {
+    for i in 0..<(self.heighestWord() + 1) {
       let w = data[i]
       hash = hash &* b &+ w
     }

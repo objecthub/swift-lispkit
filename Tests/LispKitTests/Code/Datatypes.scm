@@ -105,3 +105,65 @@
         (match '(1) ((list _ _) 'two) ((list ,(+ 1 1)) 'one) (else 'none)))
 )
 
+(
+  "Vectors that contain themselves can be serialized"
+  (#t #t #t)
+  (import (lispkit serialize))
+  (define cyclic-vector (vector 1 2 '()))
+  (vector-set! cyclic-vector 1 cyclic-vector)
+  (vector-set! cyclic-vector 2 (list 'a cyclic-vector))
+  (define (roundtrip x) (deserialize (serialize x)))
+  (let ((v (roundtrip cyclic-vector)))
+    (list (serializable? cyclic-vector)
+          (eq? v (vector-ref v 1))
+          (eq? v (cadr (vector-ref v 2)))))
+)
+
+(
+  "Hash tables that contain themselves can be serialized"
+  (#t #t)
+  (define cyclic-table (make-equal-hashtable))
+  (hashtable-set! cyclic-table "self" cyclic-table)
+  (let ((h (roundtrip cyclic-table)))
+    (list (serializable? cyclic-table)
+          (eq? h (hashtable-ref h "self" #f))))
+)
+
+(
+  "Procedures cannot be serialized"
+  (#f #f #f #f #f)
+  (define cyclic-with-proc (vector 1 car))
+  (vector-set! cyclic-with-proc 0 cyclic-with-proc)
+  (list (serializable? car)
+        (serializable? (list 1 2 car))
+        (serializable? (cons 1 car))
+        (serializable? (vector 1 (list car)))
+        (serializable? cyclic-with-proc))
+)
+
+(
+  "Serialization keeps the identity of objects"
+  (#t #t #f ("xbc" "xbc") ("xbc" "abc"))
+  (define (change-first strs)
+    (string-set! (car strs) 0 #\x)
+    strs)
+  (let* ((vec     (vector 1 2))
+         (str     (string-copy "abc"))
+         (vecs    (roundtrip (list vec vec)))
+         (same    (roundtrip (list str str)))
+         (equal   (roundtrip (list str (string-copy str)))))
+    (list (eq? (car vecs) (cadr vecs))
+          (eq? (car same) (cadr same))
+          (eq? (car equal) (cadr equal))
+          (change-first same)
+          (change-first equal)))
+)
+
+(
+  "Long lists can be serialized"
+  (#t #f 10000)
+  (define long-list (iota 10000))
+  (list (serializable? long-list)
+        (serializable? (append long-list (list car)))
+        (length (roundtrip long-list)))
+)
